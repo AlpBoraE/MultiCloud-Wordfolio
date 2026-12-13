@@ -94,5 +94,15 @@ output "cloud_config" {
     table_endpoint     = azurerm_storage_account.app.primary_table_endpoint
     api_client_id      = azuread_application.api.client_id
     spa_client_id      = azuread_application.frontend.client_id
+    functions = {
+      group_id       = azurerm_resource_group.functions.id
+      group_name     = azurerm_resource_group.functions.name
+      location       = azurerm_resource_group.functions.location
+      identity_id    = azurerm_user_assigned_identity.runtime.id
+      client_id      = azurerm_user_assigned_identity.runtime.client_id
+      storage_name   = azurerm_storage_account.functions.name
+      deployment_url = "${azurerm_storage_account.functions.primary_blob_endpoint}${azurerm_storage_container.functions["deployment"].name}"
+      vault_uri      = azurerm_key_vault.runtime.vault_uri
+    }
   }
 }

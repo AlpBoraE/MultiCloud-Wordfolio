@@ -1,103 +1,78 @@
-# The two functions share the same small source bundle, but have separate roles.
-data "archive_file" "backend" {
-  type        = "zip"
-  output_path = "${path.module}/.terraform/backend.zip"
-  dynamic "source" {
-    for_each = fileset("${path.module}/../../backend", "*.mjs")
-    content {
-      filename = source.value
-      content  = file("${path.module}/../../backend/${source.value}")
-    }
-  }
-}
-
 locals {
-  functions = {
-    api       = "s3:PutObject"
-    processor = "s3:GetObject"
+  runtime = var.cloud.functions
+  # Only public configuration and a Key Vault reference enter the app state.
+  settings = {
+    AzureWebJobsStorage__accountName = local.runtime.storage_name
+    AzureWebJobsStorage__credential  = "managedidentity"
+    AzureWebJobsStorage__clientId    = local.runtime.client_id
+    AZURE_CLIENT_ID                  = local.runtime.client_id
+    STORAGE_ACCOUNT_NAME             = local.runtime.storage_name
+    TABLE_ENDPOINT                   = trimsuffix(var.cloud.table_endpoint, "/")
+    ENTRA_TENANT_ID                  = var.cloud.tenant_id
+    ENTRA_API_CLIENT_ID              = var.cloud.api_client_id
+    QUEUE_SIGNING_KEY                = "@Microsoft.KeyVault(SecretUri=${trimsuffix(local.runtime.vault_uri, "/")}/secrets/queue-signing-key)"
   }
+  function_url = "https://${azapi_resource.functions.output.properties.defaultHostName}/api/documents"
 }
 
-resource "aws_cloudwatch_log_group" "function" {
-  for_each          = local.functions
-  name              = "/aws/lambda/${local.project}-${each.key}"
-  retention_in_days = 3
+resource "azurerm_service_plan" "functions" {
+  name                = "${local.project}-flex"
+  resource_group_name = local.runtime.group_name
+  location            = local.runtime.location
+  os_type             = "Linux"
+  sku_name            = "FC1"
 }
 
-resource "aws_iam_role" "function" {
-  for_each             = local.functions
-  name                 = "${local.project}-lambda-${each.key}"
-  permissions_boundary = "arn:aws:iam::${local.account_id}:policy/${local.project}-lambda-boundary"
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect    = "Allow"
-      Principal = { Service = "lambda.amazonaws.com" }
-      Action    = "sts:AssumeRole"
-    }]
-  })
-}
-
-resource "aws_iam_role_policy" "function" {
-  for_each = local.functions
-  name     = "documents"
-  role     = aws_iam_role.function[each.key].name
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect   = "Allow"
-        Action   = each.value
-        Resource = "${aws_s3_bucket.uploads.arn}/*"
-      },
-      {
-        Effect   = "Allow"
-        Action   = "secretsmanager:GetSecretValue"
-        Resource = aws_secretsmanager_secret.table.arn
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-        Resource = "${aws_cloudwatch_log_group.function[each.key].arn}:*"
+# Use the ARM site API so a read-only PR does not need publishing credentials,
+# app setting list permissions or storage keys. Flex uses OneDeploy.
+resource "azapi_resource" "functions" {
+  type      = "Microsoft.Web/sites@2024-04-01"
+  name      = "${local.project}-functions"
+  parent_id = local.runtime.group_id
+  location  = local.runtime.location
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [local.runtime.identity_id]
+  }
+  body = {
+    kind = "functionapp,linux"
+    properties = {
+      serverFarmId              = azurerm_service_plan.functions.id
+      httpsOnly                 = true
+      keyVaultReferenceIdentity = local.runtime.identity_id
+      siteConfig = {
+        minTlsVersion = "1.2"
+        ftpsState     = "Disabled"
+        appSettings   = [for k, v in local.settings : { name = k, value = v }]
       }
-    ]
-  })
-}
-
-resource "aws_lambda_function" "function" {
-  for_each         = local.functions
-  function_name    = "${local.project}-${each.key}"
-  role             = aws_iam_role.function[each.key].arn
-  runtime          = "nodejs22.x"
-  handler          = "${each.key}.handler"
-  filename         = data.archive_file.backend.output_path
-  source_code_hash = data.archive_file.backend.output_base64sha256
-  timeout          = 20
-  memory_size      = 256
-
-  environment {
-    variables = {
-      BUCKET_NAME      = aws_s3_bucket.uploads.id
-      TABLE_URL        = "${trimsuffix(var.cloud.table_endpoint, "/")}/${azurerm_storage_table.documents.name}"
-      TABLE_SECRET_ARN = aws_secretsmanager_secret.table.arn
+      functionAppConfig = {
+        runtime = { name = "node", version = "22" }
+        scaleAndConcurrency = {
+          maximumInstanceCount = 2
+          instanceMemoryMB     = 512
+        }
+        deployment = {
+          storage = {
+            type  = "blobContainer"
+            value = local.runtime.deployment_url
+            authentication = {
+              type                           = "UserAssignedIdentity"
+              userAssignedIdentityResourceId = local.runtime.identity_id
+            }
+          }
+        }
+      }
     }
   }
-  depends_on = [aws_iam_role_policy.function]
+  response_export_values = ["properties.defaultHostName"]
 }
 
-resource "aws_lambda_permission" "uploads" {
-  action         = "lambda:InvokeFunction"
-  function_name  = aws_lambda_function.function["processor"].function_name
-  principal      = "s3.amazonaws.com"
-  source_arn     = aws_s3_bucket.uploads.arn
-  source_account = local.account_id
+output "function_url" {
+  value = local.function_url
 }
-
-resource "aws_s3_bucket_notification" "uploads" {
-  bucket = aws_s3_bucket.uploads.id
-  lambda_function {
-    lambda_function_arn = aws_lambda_function.function["processor"].arn
-    events              = ["s3:ObjectCreated:*"]
-  }
-  depends_on = [aws_lambda_permission.uploads]
+output "function_app_name" {
+  value = azapi_resource.functions.name
+}
+output "function_resource_group" {
+  value = local.runtime.group_name
 }

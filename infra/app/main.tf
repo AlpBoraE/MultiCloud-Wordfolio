@@ -9,6 +9,12 @@ terraform {
       source  = "hashicorp/azurerm"
       version = "~> 4.0"
     }
+    azapi = {
+      source  = "Azure/azapi"
+      version = "~> 2.5"
+    }
+    # The partial S3 state can still contain data.archive_file.backend. Keep
+    # its locked provider for the first refresh, without building a Lambda ZIP.
     archive = {
       source  = "hashicorp/archive"
       version = "~> 2.7"
@@ -23,6 +29,10 @@ terraform {
 
 provider "aws" {
   region = var.cloud.aws_region
+}
+
+provider "azapi" {
+  skip_provider_registration = true
 }
 
 provider "azurerm" {
@@ -41,6 +51,16 @@ variable "cloud" {
     table_endpoint     = string
     tenant_id          = string
     api_client_id      = string
+    functions = object({
+      group_id       = string
+      group_name     = string
+      location       = string
+      identity_id    = string
+      client_id      = string
+      storage_name   = string
+      deployment_url = string
+      vault_uri      = string
+    })
   })
 }
 
@@ -57,34 +77,36 @@ resource "azurerm_storage_account_static_website" "frontend" {
   index_document     = "index.html"
 }
 
-resource "azurerm_storage_table" "documents" {
-  name               = "Documents"
-  storage_account_id = var.cloud.storage_account_id
+# Forget the AzureRM binding without refreshing its key-based table client.
+removed {
+  from = azurerm_storage_table.documents
+  lifecycle {
+    destroy = false
+  }
 }
 
-resource "aws_s3_bucket" "uploads" {
-  bucket        = "${local.project}-uploads-${local.account_id}"
-  force_destroy = true # Only demo uploads. Never use this bucket for state.
+locals {
+  table_service_id = "${trimsuffix(var.cloud.storage_account_id, "/")}/tableServices/default"
+  table_name       = "Documents"
+  table_api        = "2023-05-01"
 }
 
-resource "aws_s3_bucket_public_access_block" "uploads" {
-  bucket                  = aws_s3_bucket.uploads.id
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
+import {
+  to = azapi_resource.documents
+  id = "${local.table_service_id}/tables/${local.table_name}?api-version=${local.table_api}"
 }
 
-# The deployment job writes the SAS directly to the vault, outside Terraform state.
-resource "aws_secretsmanager_secret" "table" {
-  name_prefix             = "${local.project}-table-"
-  recovery_window_in_days = 0
-}
+resource "azapi_resource" "documents" {
+  type      = "Microsoft.Storage/storageAccounts/tableServices/tables@${local.table_api}"
+  parent_id = local.table_service_id
+  name      = local.table_name
+  body      = { properties = {} }
 
-output "table_secret_arn" {
-  value = aws_secretsmanager_secret.table.arn
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 output "table_name" {
-  value = azurerm_storage_table.documents.name
+  value = azapi_resource.documents.name
 }
