@@ -14,6 +14,10 @@ terraform {
       source  = "hashicorp/azuread"
       version = "~> 3.0"
     }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.7"
+    }
   }
 }
 
@@ -58,7 +62,7 @@ provider "aws" {
 provider "azurerm" {
   features {}
   resource_provider_registrations = "none"
-  resource_providers_to_register  = ["Microsoft.ManagedIdentity", "Microsoft.Storage"]
+  resource_providers_to_register  = ["Microsoft.ManagedIdentity", "Microsoft.Storage", "Microsoft.Web", "Microsoft.KeyVault"]
   storage_use_azuread             = true
 }
 

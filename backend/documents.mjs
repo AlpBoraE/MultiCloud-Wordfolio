@@ -1,61 +1,96 @@
 import { isUtf8 } from "node:buffer";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { text } from "node:stream/consumers";
+import { odata } from "@azure/data-tables";
+import { isId } from "./auth.mjs";
 
-const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const maxBytes = 1024 * 1024;
+const hexDigest = /^[a-f0-9]{64}$/i;
 
-function json(statusCode, data) {
-  return {
-    statusCode,
-    headers: { "content-type": "application/json", "cache-control": "no-store" },
-    body: JSON.stringify(data),
-  };
+function sign(blobName, key) {
+  // An unavailable Key Vault reference can appear as the literal reference string.
+  if (typeof key !== "string" || !hexDigest.test(key)) {
+    throw new Error("Queue signing key unavailable");
+  }
+  return createHmac("sha256", Buffer.from(key, "hex")).update(blobName).digest();
 }
 
-export async function handleRequest(event, storage) {
-  // Only the API Gateway JWT authorizer supplies the authenticated user's ID.
-  const userId = event.requestContext?.authorizer?.jwt?.claims?.oid;
-  if (typeof userId !== "string" || !uuid.test(userId)) {
+function json(status, jsonBody) {
+  return { status, jsonBody, headers: { "cache-control": "no-store" } };
+}
+
+async function listDocuments(table, owner) {
+  const rows = table.listEntities({ queryOptions: { filter: odata`PartitionKey eq ${owner}` } });
+  const documents = [];
+  for await (const row of rows) {
+    if (row.partitionKey !== owner) continue;
+    documents.push({
+      documentId: row.rowKey, fileName: row.FileName,
+      wordCount: row.WordCount, uploadedAt: row.UploadedAt,
+    });
+  }
+  return documents.sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
+}
+
+export async function handleRequest(request, authenticate, storage, key) {
+  let owner;
+  try {
+    owner = await authenticate(request.headers.get("authorization"));
+  } catch {
     return json(401, { error: "Sign in to access documents." });
   }
 
   try {
-    if (event.routeKey === "GET /documents") {
-      return json(200, { documents: await storage.list(userId) });
+    if (request.method === "GET") {
+      return json(200, { documents: await listDocuments(storage.table, owner) });
     }
-    if (event.routeKey !== "POST /documents") {
-      return json(404, { error: "Unknown route." });
-    }
+    if (request.method !== "POST") return json(405, { error: "Unsupported method." });
 
-    const filename = event.queryStringParameters?.filename;
+    const filename = request.query.get("filename");
     if (!filename || Buffer.byteLength(filename) > 255 || !/^[^/\\\x00-\x1f\x7f]+\.txt$/i.test(filename)) {
       return json(400, { error: "Choose a .txt file with a valid filename." });
     }
-    const bytes = Buffer.from(event.body ?? "", event.isBase64Encoded ? "base64" : "utf8");
+    const bytes = Buffer.from(await request.arrayBuffer());
     if (bytes.length > maxBytes) return json(413, { error: "Maximum file size is 1 MiB." });
     if (!bytes.length || !isUtf8(bytes) || bytes.includes(0)) {
       return json(400, { error: "Choose a nonempty UTF-8 text file." });
     }
 
     const documentId = randomUUID();
-    await storage.upload(`${userId}/${documentId}`, filename, bytes);
+    const blobName = `${owner}/${documentId}`;
+    const signature = sign(blobName, key).toString("hex");
+    const blob = storage.uploads.getBlockBlobClient(blobName);
+    await blob.uploadData(bytes, {
+      conditions: { ifNoneMatch: "*" },
+      blobHTTPHeaders: { blobContentType: "text/plain; charset=utf-8" },
+      metadata: { filename: encodeURIComponent(filename) },
+    });
+    // The Functions queue extension decodes the base64 envelope before dispatch.
+    const message = Buffer.from(JSON.stringify({ blobName, signature })).toString("base64");
+    await storage.queue.sendMessage(message);
     return json(202, { documentId });
   } catch {
-    // Service errors may contain signed URLs. Never log or return them.
     return json(502, { error: "Document storage is unavailable. Try again." });
   }
 }
 
-export async function processUploads(event, bucketName, storage) {
-  for (const record of event.Records) {
-    const key = decodeURIComponent(record.s3.object.key.replaceAll("+", " "));
-    const parts = key.split("/");
-    if (record.s3.bucket.name !== bucketName || parts.length !== 2 || !parts.every(id => uuid.test(id))) {
-      throw new Error("Unexpected upload source or object key");
-    }
-    const [userId, documentId] = parts;
-    const { fileName, text } = await storage.read(key);
-    const wordCount = text.match(/\S+/gu)?.length ?? 0;
-    await storage.save(userId, { documentId, fileName, wordCount, uploadedAt: record.eventTime });
+export async function processUpload(message, storage, key) {
+  const item = typeof message === "string" ? JSON.parse(message) : message;
+  const { blobName, signature } = item ?? {};
+  const ids = typeof blobName === "string" ? blobName.split("/") : [];
+  if (ids.length !== 2 || !ids.every(isId) ||
+      typeof signature !== "string" || !hexDigest.test(signature) ||
+      !timingSafeEqual(sign(blobName, key), Buffer.from(signature, "hex"))) {
+    throw new Error("Invalid queue message");
   }
+  const [partitionKey, rowKey] = ids;
+  const blob = await storage.uploads.getBlockBlobClient(blobName).download();
+  const contents = await text(blob.readableStreamBody);
+  // Queue deliveries can repeat. Use the immutable blob's timestamp and identifiers.
+  await storage.table.upsertEntity({
+    partitionKey, rowKey,
+    FileName: decodeURIComponent(blob.metadata.filename),
+    WordCount: contents.match(/\S+/gu)?.length ?? 0,
+    UploadedAt: blob.lastModified.toISOString(),
+  }, "Replace");
 }
