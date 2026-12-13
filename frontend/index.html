@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Wordfolio · Personal document analyzer</title>
+    <link rel="stylesheet" href="./style.css">
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <div class="brand">
+          <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+            <path d="M1 13 15 19 35 9 21 3Z" fill="#8198ff"/>
+            <path d="M1 13 15 19V34L1 28Z" fill="#1f3bb6"/>
+            <path d="M15 19 35 9V24L15 34Z" fill="#3456f4"/>
+            <path d="M20 21 30 16M20 25 27 21.5" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          Wordfolio
+        </div>
+        <div id="privacy" class="muted">
+          <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" class="icon">
+            <rect x="5" y="10" width="14" height="11" rx="2"/>
+            <path d="M8 10V7a4 4 0 0 1 8 0v3M12 15v2"/>
+          </svg>
+          Private workspace
+        </div>
+        <div id="account" hidden>
+          <span id="username" class="muted"></span>
+          <button id="sign-out" type="button" class="secondary">Sign out</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <section id="welcome">
+        <div>
+          <h1>Document<br><span>analyzer.</span></h1>
+          <p class="intro">Upload a text file to count its words and save the result to your private history.</p>
+          <button id="sign-in" type="button" disabled>
+            <svg width="19" height="19" viewBox="0 0 21 21" aria-hidden="true">
+              <path fill="#f35325" d="M0 0h10v10H0z"/>
+              <path fill="#81bc06" d="M11 0h10v10H11z"/>
+              <path fill="#05a6f0" d="M0 11h10v10H0z"/>
+              <path fill="#ffba08" d="M11 11h10v10H11z"/>
+            </svg>
+            Sign in with Microsoft
+          </button>
+          <p id="sign-in-status" class="status" role="status"></p>
+          <noscript>Enable JavaScript to sign in.</noscript>
+        </div>
+
+        <svg class="art" viewBox="0 0 480 420" aria-hidden="true">
+          <defs>
+            <linearGradient id="cover" x1=".4" y1="0" x2=".6" y2="1">
+              <stop stop-color="#6884ff"/><stop offset="1" stop-color="#2444e5"/>
+            </linearGradient>
+            <linearGradient id="paper" x2=".2" y2="1">
+              <stop stop-color="white"/><stop offset="1" stop-color="#ebefff"/>
+            </linearGradient>
+            <filter id="shadow" x="-45%" y="-50%" width="190%" height="220%">
+              <feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#001778" flood-opacity=".17"/>
+            </filter>
+          </defs>
+          <g transform="rotate(-7 240 200)" filter="url(#shadow)">
+            <path d="M69 148Q69 125 92 125H175L209 152H369Q392 152 392 175V317Q392 341 369 341H92Q69 341 69 317Z" fill="#203eb8"/>
+            <rect x="106" y="81" width="217" height="233" rx="12" transform="rotate(-10 215 200)" fill="#d1dbff" stroke="#a5b7ff"/>
+            <g transform="rotate(16 242 191)" filter="url(#shadow)">
+              <path d="M151 48H291L348 105V298H137V62Q137 48 151 48Z" fill="url(#paper)" stroke="#c4cff6"/>
+              <path d="M291 48V92Q291 105 304 105H348Z" fill="#d4dfff"/>
+              <path d="M169 91H233" stroke="#3456f4" stroke-width="15" stroke-linecap="round"/>
+              <path d="M165 128H318M165 150H284M165 172H311M165 194H256" stroke="#b8c6f4" stroke-width="8" stroke-linecap="round"/>
+            </g>
+            <path d="M70 326 93 208Q96 190 116 190H394Q416 190 412 212L391 322Q387 341 366 341H90Q67 341 70 326Z" fill="url(#cover)" stroke="#95aaff" stroke-width="2"/>
+            <path d="M121 231H184M117 247H155" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
+          </g>
+          <g transform="rotate(8 363 300)" filter="url(#shadow)">
+            <rect x="313" y="257" width="100" height="92" rx="25" fill="white"/>
+            <path d="M356 280 346 326M378 280 368 326M340 294H388M337 312H385" stroke="#3456f4" stroke-width="7" stroke-linecap="round"/>
+          </g>
+        </svg>
+      </section>
+
+      <section id="workspace" hidden>
+        <h1>Your documents</h1>
+        <p class="muted">Upload a plain text file to count its words.</p>
+        <form id="upload" class="panel">
+          <div class="choose">
+            <label for="file">Text file</label>
+            <input id="file" name="file" type="file" accept=".txt,text/plain" aria-describedby="limits" required>
+            <small class="muted" id="limits">UTF-8 .txt files up to 1 MiB</small>
+          </div>
+          <button id="submit" type="submit" disabled>
+            <svg width="20" height="20" viewBox="0 0 24 24" class="icon" aria-hidden="true">
+              <path d="M12 16V3M6 9l6-6 6 6M4 16v3c0 1 .8 2 2 2h12a2 2 0 0 0 2-2v-3"/>
+            </svg>
+            Upload
+          </button>
+        </form>
+        <p id="upload-status" class="status" role="status"></p>
+        <div class="bar">
+          <h2>Upload history</h2>
+          <button id="refresh" class="secondary" type="button">
+            <svg width="16" height="16" viewBox="0 0 24 24" class="icon" aria-hidden="true">
+              <path d="M20 5v6h-6M20 11a8 8 0 1 0-1.1 5"/>
+            </svg>
+            Refresh
+          </button>
+        </div>
+        <div class="panel">
+          <table aria-label="Upload history">
+            <thead><tr><th>File name</th><th>Words</th><th>Uploaded</th></tr></thead>
+            <tbody id="documents"></tbody>
+          </table>
+          <p id="history-status" class="muted" role="status"></p>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

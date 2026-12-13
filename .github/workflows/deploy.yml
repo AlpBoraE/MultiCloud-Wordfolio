@@ -1,0 +1,100 @@
+name: Check, plan and deploy
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: npm --prefix backend test
+      - run: npm --prefix frontend ci
+      - run: npm --prefix frontend test
+      - run: npm --prefix frontend run build
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: Validate Terraform and run offline tests
+        run: |
+          terraform fmt -check -recursive infra
+          for root in infra/bootstrap infra/app; do
+            terraform -chdir="$root" init -backend=false -lockfile=readonly
+            terraform -chdir="$root" validate
+            terraform -chdir="$root" test
+          done
+
+  infrastructure:
+    needs: checks
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    env:
+      TF_VAR_cloud: ${{ vars.CLOUD_CONFIG }}
+      ARM_USE_OIDC: "true"
+      ARM_SUBSCRIPTION_ID: ${{ fromJSON(vars.CLOUD_CONFIG || '{}').subscription_id }}
+      ARM_TENANT_ID: ${{ fromJSON(vars.CLOUD_CONFIG || '{}').tenant_id }}
+      ARM_CLIENT_ID: ${{ github.event_name == 'push' && fromJSON(vars.CLOUD_CONFIG || '{}').azure_deploy_id || fromJSON(vars.CLOUD_CONFIG || '{}').azure_plan_id }}
+      GA_MEASUREMENT_ID: ${{ vars.GA_MEASUREMENT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check deployment settings
+        run: |
+          test -n "$TF_VAR_cloud" || { echo "Set CLOUD_CONFIG from the bootstrap output."; exit 1; }
+          [[ "$GA_MEASUREMENT_ID" =~ ^G-[A-Z0-9]+$ ]] || { echo "Set GA_MEASUREMENT_ID."; exit 1; }
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          aws-region: ${{ fromJSON(vars.CLOUD_CONFIG).aws_region }}
+          role-to-assume: ${{ github.event_name == 'push' && fromJSON(vars.CLOUD_CONFIG).aws_deploy_role || fromJSON(vars.CLOUD_CONFIG).aws_plan_role }}
+      - name: Initialize application state
+        run: |
+          terraform -chdir=infra/app init -lockfile=readonly \
+            -backend-config="bucket=$(jq -r .state_bucket <<< "$TF_VAR_cloud")" \
+            -backend-config="region=$AWS_REGION"
+      - name: Terraform plan
+        run: terraform -chdir=infra/app plan -lock-timeout=3m -out=app.tfplan
+      - name: Apply reviewed changes
+        if: github.event_name == 'push'
+        run: terraform -chdir=infra/app apply -lock-timeout=3m app.tfplan
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        if: github.event_name == 'push'
+        with:
+          client-id: ${{ env.ARM_CLIENT_ID }}
+          tenant-id: ${{ env.ARM_TENANT_ID }}
+          subscription-id: ${{ env.ARM_SUBSCRIPTION_ID }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: github.event_name == 'push'
+        with:
+          node-version: 22
+      - name: Publish the frontend and update table access
+        if: github.event_name == 'push'
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run build
+          bash scripts/publish.sh

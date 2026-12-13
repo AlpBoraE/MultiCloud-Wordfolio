@@ -1,0 +1,16 @@
+{
+  "name": "document-analyzer-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@azure/msal-browser": "5.31.2"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

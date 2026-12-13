@@ -1,0 +1,104 @@
+:root {
+  --ink: #142039;
+  --blue: #3456ed;
+  --line: #dfe4f1;
+  --muted: #58677f;
+  font: 16px/1.5 "Segoe UI", system-ui, sans-serif;
+  color: var(--ink);
+  background: #f8faff;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body, h1, h2, p { margin: 0; }
+.wrap { width: min(1080px, 90%); margin-inline: auto; }
+.muted { color: var(--muted); }
+.icon { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+header { background: white; border-bottom: 1px solid var(--line); }
+header .bar { min-height: 80px; }
+.bar, .brand, #account, #privacy { display: flex; align-items: center; gap: 10px; }
+.bar { justify-content: space-between; }
+.brand { font-weight: 700; font-size: 1.4rem; letter-spacing: -.055em; }
+#privacy, #account { font-size: .875rem; gap: 7px; }
+#username { max-width: 36vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 10px; }
+
+/* Sign in */
+#welcome {
+  min-height: calc(92svh - 81px);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 20px;
+  padding: 50px 3%;
+}
+h1 { font-size: clamp(2rem, 4vw, 2.75rem); letter-spacing: -.055em; line-height: 1.12; }
+#welcome h1 { font-size: clamp(3.25rem, 6.6vw, 5.5rem); line-height: 1.02; letter-spacing: -.065em; }
+h1 span { color: var(--blue); }
+.intro { color: var(--muted); font-size: 1.19rem; max-width: 360px; margin: 24px 0 32px; }
+.art {
+  width: 100%;
+  background: radial-gradient(closest-side, #e2e8ff 65%, transparent);
+}
+button, input::file-selector-button {
+  font: inherit;
+  font-weight: 600;
+  background: var(--blue);
+  color: white;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 12px 24px;
+  cursor: pointer;
+}
+button { display: inline-flex; align-items: center; justify-content: center; gap: 9px; }
+button:hover:enabled { background: #2443c8; }
+button:disabled { opacity: .6; cursor: default; }
+:focus-visible { outline: 3px solid #728afb; outline-offset: 4px; }
+#sign-in { background: var(--ink); padding: 15px 25px; gap: 13px; box-shadow: 0 5px 12px #1a315025; }
+#sign-in:hover:enabled { background: #253756; }
+.secondary, input::file-selector-button {
+  font-size: .875rem;
+  background: white;
+  color: var(--ink);
+  border-color: #cdd5e7;
+  padding: 8px 14px;
+  border-radius: 8px;
+}
+.secondary:hover:enabled, input::file-selector-button:hover { background: #eef2ff; }
+
+/* Upload and history */
+#workspace { max-width: 880px; margin: clamp(36px, 6vw, 68px) auto; padding-bottom: 20px; }
+#workspace > .muted { margin: 8px 0 24px; }
+.panel { background: white; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 5px 16px #28388306; }
+form { display: flex; align-items: center; justify-content: space-between; gap: 22px; padding: 28px; }
+.choose { min-width: 0; }
+label { font-weight: 600; }
+input { font: inherit; font-size: .93rem; padding: 0; width: 100%; display: block; margin: 12px 0 6px; }
+input::file-selector-button { margin-right: 12px; }
+.status { color: #1b438f; font-size: .95rem; margin-top: 12px; }
+.status.error { color: #af2029; }
+#workspace .bar { margin: 44px 0 16px; }
+h2 { font-size: 1.38rem; letter-spacing: -.04em; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: left; font-size: .94rem; }
+td, th { padding: 16px 24px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+th { color: var(--muted); font-size: .85rem; font-weight: 600; }
+td { border-top: 1px solid var(--line); }
+td:nth-child(2) { font-weight: 600; color: var(--blue); }
+th:nth-child(2) { width: 20%; }
+th:last-child { width: 35%; }
+#history-status:not(:empty) { text-align: center; padding: 32px 16px; border-top: 1px solid var(--line); }
+
+@media (max-width: 720px) {
+  header .bar { min-height: 66px; }
+  .brand { font-size: 1.18rem; gap: 6px; }
+  .brand svg { width: 29px; }
+  #privacy { font-size: .75rem; gap: 5px; }
+  #username { display: none; }
+  #welcome { grid-template-columns: 1fr; min-height: 0; text-align: center; gap: 12px; padding: 22px 0 40px; }
+  .art { grid-row: 1; width: min(65vw, 270px); margin-inline: auto; }
+  #welcome h1 { font-size: clamp(2.8rem, 12vw, 4rem); }
+  .intro { font-size: 1rem; margin: 18px auto 24px; max-width: 320px; }
+  form { flex-direction: column; align-items: stretch; padding: 20px; }
+  td, th { font-size: .825rem; padding: 12px 8px; }
+  td:first-child, th:first-child { padding-left: 14px; }
+  th:nth-child(2) { width: 24%; }
+}
