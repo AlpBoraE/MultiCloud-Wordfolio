@@ -77,11 +77,36 @@ resource "azurerm_storage_account_static_website" "frontend" {
   index_document     = "index.html"
 }
 
-resource "azurerm_storage_table" "documents" {
-  name               = "Documents"
-  storage_account_id = var.cloud.storage_account_id
+# Forget the AzureRM binding without refreshing its key-based table client.
+removed {
+  from = azurerm_storage_table.documents
+  lifecycle {
+    destroy = false
+  }
+}
+
+locals {
+  table_service_id = "${trimsuffix(var.cloud.storage_account_id, "/")}/tableServices/default"
+  table_name       = "Documents"
+  table_api        = "2023-05-01"
+}
+
+import {
+  to = azapi_resource.documents
+  id = "${local.table_service_id}/tables/${local.table_name}?api-version=${local.table_api}"
+}
+
+resource "azapi_resource" "documents" {
+  type      = "Microsoft.Storage/storageAccounts/tableServices/tables@${local.table_api}"
+  parent_id = local.table_service_id
+  name      = local.table_name
+  body      = { properties = {} }
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 output "table_name" {
-  value = azurerm_storage_table.documents.name
+  value = azapi_resource.documents.name
 }

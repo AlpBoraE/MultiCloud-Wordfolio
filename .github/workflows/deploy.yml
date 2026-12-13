@@ -91,9 +91,14 @@ jobs:
             echo "Unexpected legacy trigger state. Follow the README recovery steps before planning."
             exit 1
           fi
-          for resource in aws_apigatewayv2_api.documents aws_apigatewayv2_authorizer.entra azurerm_storage_table.documents; do
+          for resource in aws_apigatewayv2_api.documents aws_apigatewayv2_authorizer.entra; do
             grep -Fxq "$resource" <<< "$resources" || { echo "Wrong or incomplete state. Missing $resource"; exit 1; }
           done
+          # Accept the old binding before migration or the ARM binding afterwards.
+          if [[ $(grep -Fxc -e azurerm_storage_table.documents -e azapi_resource.documents <<< "$resources") != 1 ]]; then
+            echo "Expected exactly one Documents table binding in the app state."
+            exit 1
+          fi
       - name: Terraform plan
         shell: bash
         run: |

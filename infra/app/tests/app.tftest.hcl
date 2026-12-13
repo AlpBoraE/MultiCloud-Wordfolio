@@ -8,6 +8,12 @@ mock_provider "aws" {
 }
 mock_provider "azapi" {}
 override_resource {
+  target = azapi_resource.documents
+  values = {
+    id = "/subscriptions/12345678-1234-1234-1234-123456789012/resourceGroups/example-app/providers/Microsoft.Storage/storageAccounts/exampledocs/tableServices/default/tables/Documents"
+  }
+}
+override_resource {
   target = azapi_resource.functions
   values = { output = { properties = { defaultHostName = "example-functions.azurewebsites.net" } } }
 }
@@ -72,9 +78,17 @@ run "document_flow" {
       local.settings.QUEUE_SIGNING_KEY == "@Microsoft.KeyVault(SecretUri=https://wf-example-kv.vault.azure.net/secrets/queue-signing-key)" &&
       local.settings.ENTRA_API_CLIENT_ID == var.cloud.api_client_id &&
       local.settings.ENTRA_TENANT_ID == var.cloud.tenant_id &&
-      local.settings.TABLE_ENDPOINT == "https://exampledocs.table.core.windows.net" &&
-      azurerm_storage_table.documents.name == "Documents"
+      local.settings.TABLE_ENDPOINT == "https://exampledocs.table.core.windows.net"
     )
     error_message = "Functions require Node 22 Flex, managed storage, the original table and Key Vault."
+  }
+  assert {
+    condition = (
+      azapi_resource.documents.type == "Microsoft.Storage/storageAccounts/tableServices/tables@2023-05-01" &&
+      azapi_resource.documents.parent_id == "${var.cloud.storage_account_id}/tableServices/default" &&
+      azapi_resource.documents.name == "Documents" &&
+      output.table_name == "Documents"
+    )
+    error_message = "Use the existing Documents table via its ARM table service."
   }
 }
