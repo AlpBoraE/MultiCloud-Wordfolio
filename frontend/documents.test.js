@@ -43,6 +43,18 @@ test("loads history using the authenticated GET endpoint", async (t) => {
   assert.deepEqual(result.documents, []);
 });
 
+test("preserves the /api prefix for history and uploads with or without a trailing slash", async (t) => {
+  const send = t.mock.method(globalThis, "fetch", async () => Response.json({}));
+  const file = new File(["hello"], "demo.txt");
+  for (const base of ["https://example.com/api", "https://example.com/api/"]) {
+    await requestDocuments(base, "token");
+    assert.equal(send.mock.calls.at(-1).arguments[0].href, "https://example.com/api/documents");
+
+    await requestDocuments(base, "token", file);
+    assert.equal(send.mock.calls.at(-1).arguments[0].href, "https://example.com/api/documents?filename=demo.txt");
+  }
+});
+
 test("a rejected upload does not report success", async (t) => {
   t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 400 }));
   await assert.rejects(requestDocuments("https://api.example.com", "token", new File(["a"], "a.txt")), /UTF-8/);

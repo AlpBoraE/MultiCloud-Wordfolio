@@ -8,7 +8,7 @@ export function validateFile(file) {
 
 export async function requestDocuments(apiUrl, accessToken, file) {
   const headers = { Authorization: `Bearer ${accessToken}` };
-  const url = new URL("/documents", apiUrl);
+  const url = new URL("documents", apiUrl.endsWith("/") ? apiUrl : apiUrl + "/");
   if (file) {
     url.searchParams.set("filename", file.name);
     headers["Content-Type"] = "application/octet-stream";
