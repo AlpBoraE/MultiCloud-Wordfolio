@@ -159,3 +159,8 @@ terraform -chdir=infra/bootstrap state list
 ```
 
 Confirm that the local state lists the expected bootstrap resources. Empty **only** this project's state bucket, including object versions and delete markers, through the S3 console. Run `terraform -chdir=infra/bootstrap destroy` and review both billing dashboards. Keep local state and backups private. Remove stale GitHub variables after teardown.
+
+## Deployment Regions
+
+- AWS: eu-north-1 (Stockholm)
+- Azure: swedencentral (Sweden Central)
